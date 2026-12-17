@@ -10,7 +10,8 @@ import type {
   NavigationNode,
 } from '../types/campus';
 
-const LOCATIONS_STORAGE_KEY = 'campusnav_locations_v2';
+const LOCATIONS_STORAGE_KEY = 'campusnav_locations_v3';
+const LEGACY_LOCATIONS_STORAGE_KEY = 'campusnav_locations_v2';
 const EDGES_STORAGE_KEY = 'campusnav_custom_edges_v2';
 const memoryFallback = new Map<string, string>();
 
@@ -50,6 +51,16 @@ export function loadStoredLocations(): CampusLocation[] {
   if (Array.isArray(stored) && stored.length > 0) {
     return stored;
   }
+
+  const legacy = readJson<CampusLocation[]>(LEGACY_LOCATIONS_STORAGE_KEY);
+  if (Array.isArray(legacy) && legacy.length > 0) {
+    const builtInIds = new Set(CAMPUS_LOCATIONS.map((loc) => loc.id));
+    const customLegacy = legacy.filter((loc) => !builtInIds.has(loc.id) && loc.id.startsWith('custom-'));
+    const migrated = [...CAMPUS_LOCATIONS, ...customLegacy];
+    saveStoredLocations(migrated);
+    return migrated;
+  }
+
   return CAMPUS_LOCATIONS;
 }
 

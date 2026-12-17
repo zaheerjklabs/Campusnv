@@ -264,6 +264,7 @@ export const CATEGORY_OPTIONS: Array<{ value: LocationCategory; label: string }>
   { value: 'laboratory', label: 'EEE / Civil / EC Lab' },
   { value: 'classroom', label: 'Classroom' },
   { value: 'seminar_hall', label: 'Seminar Hall' },
+  { value: 'auditorium', label: 'Auditorium' },
   { value: 'parking', label: 'Student Parking' },
   { value: 'canteen', label: 'Canteen' },
   { value: 'sports_facility', label: 'Turf Cricket Ground / Sports Room' },

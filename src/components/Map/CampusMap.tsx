@@ -68,6 +68,14 @@ function getPinBadgeIcon(category: CampusLocation['category']): string {
     case 'laboratory':
     case 'computer_lab':
       return '🔬';
+    case 'academic_department':
+      return '💻';
+    case 'administrative_office':
+      return '🏢';
+    case 'principal_office':
+      return '🎓';
+    case 'auditorium':
+      return '🎭';
     case 'canteen':
       return '🍽';
     default:

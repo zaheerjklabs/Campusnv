@@ -130,6 +130,35 @@ describe('routing and multilingual voice instructions', () => {
     expect(searchCampusLocations('courtyard')[0]?.id).toBe('central-courtyard');
     expect(matchLocationFromVoice('Take me to Main Building')?.id).toBe('main-building');
     expect(matchLocationFromVoice('Navigate to parking')?.id).toBe('parking-area');
+    expect(matchLocationFromVoice('Take me to Canteen')?.id).toBe('canteen');
+    expect(matchLocationFromVoice('Navigate to office')?.id).toBe('office');
+    expect(matchLocationFromVoice('Go to principal cabin')?.id).toBe('principal-cabin');
+    expect(matchLocationFromVoice('Find computer science department')?.id).toBe(
+      'computer-science-department'
+    );
+    expect(matchLocationFromVoice('Show auditorium')?.id).toBe('auditorium');
+  });
+
+  it('routes to all newly added Kusnur campus locations from Shetty Inst Ave Gate', () => {
+    const startNode = getNodeForLocation('shetty-inst-ave')!;
+    for (const locId of [
+      'canteen',
+      'office',
+      'principal-cabin',
+      'computer-science-department',
+      'auditorium',
+    ]) {
+      const goalNode = getNodeForLocation(locId);
+      expect(goalNode).toBeDefined();
+      const route = findRouteAStar(
+        CAMPUS_NAV_NODES,
+        CAMPUS_NAV_EDGES,
+        startNode.id,
+        goalNode!.id
+      );
+      expect(route.found).toBe(true);
+      expect(route.nodeIds[route.nodeIds.length - 1]).toBe(goalNode!.id);
+    }
   });
 
   it('formats multilingual turn templates in English, Kannada, Hindi, and Urdu', () => {
