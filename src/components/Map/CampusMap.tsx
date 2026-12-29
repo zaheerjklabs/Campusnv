@@ -418,7 +418,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       syncOsmMarkers(map, liveOsmFeatures);
       syncGpsLayer(map, activeNavPosition);
       map.fitBounds(bounds, {
-        padding: 44,
+        padding: window.innerWidth < 640 ? 22 : 44,
         duration: 0,
         maxZoom: 18.2,
         bearing: 90,
@@ -560,7 +560,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   const handleFitCampus = () => {
     setBearing(90);
     mapRef.current?.fitBounds(getCampusBounds(), {
-      padding: 44,
+      padding: typeof window !== 'undefined' && window.innerWidth < 640 ? 22 : 44,
       duration: 500,
       maxZoom: 18.2,
       bearing: 90,
@@ -659,7 +659,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
       {/* Location Access Prompt on Entry */}
       {showPermissionPrompt && (
-        <div className="absolute left-3 top-3 z-20 max-w-sm rounded-2xl border border-blue-200 bg-white/95 p-3 shadow-xl backdrop-blur">
+        <div className="absolute left-2.5 right-2.5 top-2.5 z-20 rounded-2xl border border-blue-200 bg-white/95 p-3 shadow-xl backdrop-blur sm:left-3 sm:right-auto sm:max-w-sm">
           <div className="flex items-start gap-2.5">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-50 text-campus-blue">
               <LocateFixed className="h-4 w-4" />
@@ -679,7 +679,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
                 <button
                   type="button"
                   onClick={onRequestGps}
-                  className="rounded-lg bg-campus-blue px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-campus-blueDark"
+                  className="rounded-lg bg-campus-blue px-3 py-1.5 text-xs font-semibold text-white hover:bg-campus-blueDark"
                 >
                   {locationPermissionState === 'requesting'
                     ? 'Request Again'
@@ -688,7 +688,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
                 <button
                   type="button"
                   onClick={() => setDismissedPermissionPrompt(true)}
-                  className="rounded-lg px-2 py-1 text-[11px] font-medium text-slate-500 hover:bg-slate-100"
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100"
                 >
                   Manual Start
                 </button>
@@ -697,10 +697,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
             <button
               type="button"
               onClick={() => setDismissedPermissionPrompt(true)}
-              className="rounded p-0.5 text-slate-400 hover:bg-slate-100"
+              className="rounded p-1 text-slate-400 hover:bg-slate-100"
               aria-label="Dismiss location prompt"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -708,15 +708,15 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
       {/* Google Maps-Style Active Turn-by-Turn Top Banner */}
       {isNavigating && activeRoute?.found && currentStep && (
-        <div className="absolute left-3 right-3 top-3 z-20 md:right-auto md:w-[400px]">
+        <div className="absolute left-2.5 right-2.5 top-2.5 z-20 sm:left-3 md:right-auto md:w-[400px]">
           <div className="overflow-hidden rounded-2xl shadow-2xl ring-1 ring-black/15">
-            <div className="flex items-center gap-3 bg-emerald-700 px-4 py-3 text-white">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-800/80">
-                {renderManeuverIcon(currentStep.type, 'h-7 w-7 text-white')}
+            <div className="flex items-center gap-3 bg-emerald-700 px-3.5 py-2.5 text-white sm:px-4 sm:py-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-800/80 sm:h-12 sm:w-12">
+                {renderManeuverIcon(currentStep.type, 'h-6 w-6 sm:h-7 sm:w-7 text-white')}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2">
-                  <span className="text-xl font-extrabold tracking-tight">
+                  <span className="text-lg font-extrabold tracking-tight sm:text-xl">
                     {distanceToNextTurnMeters !== null
                       ? distanceToNextTurnMeters <= 12
                         ? 'Now'
@@ -731,7 +731,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="mt-0.5 text-xs font-semibold leading-snug text-white">
+                <div className="mt-0.5 line-clamp-2 text-xs font-semibold leading-snug text-white">
                   {liveAnnouncementText || currentStep.text}
                 </div>
               </div>
@@ -739,7 +739,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
                 <button
                   type="button"
                   onClick={onToggleVoiceEnabled}
-                  className="rounded-lg bg-emerald-800/70 p-1.5 text-white hover:bg-emerald-900"
+                  className="rounded-lg bg-emerald-800/70 p-2 text-white hover:bg-emerald-900 sm:p-1.5"
                   title={voiceEnabled ? 'Mute voice guidance' : 'Unmute voice guidance'}
                   aria-label={voiceEnabled ? 'Mute voice guidance' : 'Unmute voice guidance'}
                 >
@@ -765,7 +765,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
             </div>
 
             {nextStep && (
-              <div className="flex items-center justify-between gap-2 bg-emerald-900/95 px-4 py-1.5 text-xs text-emerald-50">
+              <div className="flex items-center justify-between gap-2 bg-emerald-900/95 px-3.5 py-1.5 text-xs text-emerald-50 sm:px-4">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
                     Then
@@ -778,7 +778,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
                     type="button"
                     onClick={onPreviousStep}
                     disabled={safeStepIndex <= 0}
-                    className="rounded p-0.5 text-emerald-200 hover:bg-emerald-800 disabled:opacity-40"
+                    className="rounded p-1 text-emerald-200 hover:bg-emerald-800 disabled:opacity-40"
                     title="Previous step"
                     aria-label="Previous step"
                   >
@@ -788,7 +788,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
                     type="button"
                     onClick={onAdvanceStep}
                     disabled={safeStepIndex >= routeSteps.length - 1}
-                    className="rounded p-0.5 text-emerald-200 hover:bg-emerald-800 disabled:opacity-40"
+                    className="rounded p-1 text-emerald-200 hover:bg-emerald-800 disabled:opacity-40"
                     title="Next step"
                     aria-label="Next step"
                   >
@@ -804,8 +804,8 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       {/* Alerts */}
       {(tileError || gpsError) && (
         <div
-          className={`pointer-events-none absolute left-4 right-20 z-10 flex flex-col gap-2 md:max-w-md ${
-            isNavigating ? 'top-36' : 'top-28'
+          className={`pointer-events-none absolute left-2.5 right-2.5 z-10 flex flex-col gap-2 sm:left-4 sm:right-20 md:max-w-md ${
+            isNavigating ? 'top-36' : showPermissionPrompt ? 'top-36' : 'top-14 sm:top-4'
           }`}
         >
           {tileError && (
@@ -823,20 +823,24 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         </div>
       )}
 
-      {/* Top-Right Satellite Mode Card */}
-      <div className="absolute right-3 top-3 z-10 flex flex-col items-end gap-2">
+      {/* Top-Right Satellite Mode Card (hidden on narrow mobile during top banners to prevent overlap) */}
+      <div
+        className={`absolute right-2.5 top-2.5 z-10 flex-col items-end gap-2 sm:right-3 sm:top-3 ${
+          isNavigating || showPermissionPrompt ? 'hidden md:flex' : 'flex'
+        }`}
+      >
         <div className="overflow-hidden rounded-xl border border-white/60 bg-white/95 shadow-lg backdrop-blur">
-          <div className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-campus-blue">
+          <div className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-campus-blue sm:gap-2 sm:px-3 sm:py-2 sm:text-xs">
             <span className="h-2 w-2 rounded-full bg-campus-blue" />
             <Satellite className="h-3.5 w-3.5" />
-            <span>Satellite View Only</span>
+            <span>Satellite View</span>
           </div>
           <button
             type="button"
             onClick={onToggleLiveLabels}
-            className="flex w-full items-center justify-between gap-4 border-t border-slate-100 px-3 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+            className="flex w-full items-center justify-between gap-3 border-t border-slate-100 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 sm:gap-4 sm:px-3"
           >
-            <span>Live Satellite Labels</span>
+            <span>Live Labels</span>
             <span className={liveLabelsEnabled ? 'text-campus-blue' : 'text-slate-400'}>
               {liveLabelsEnabled ? 'ON' : 'OFF'}
             </span>
@@ -846,7 +850,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
       {/* Live Satellite Click Inspector & Pin Saver */}
       {inspectedPoint && (
-        <div className="absolute left-3 top-3 z-20 w-72 rounded-2xl border border-slate-200 bg-white/95 p-3.5 shadow-2xl backdrop-blur">
+        <div className="absolute left-2.5 right-2.5 top-2.5 z-20 rounded-2xl border border-slate-200 bg-white/95 p-3.5 shadow-2xl backdrop-blur sm:left-3 sm:right-auto sm:w-72">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
               <MapPinPlus className="h-4 w-4 text-amber-500" />
@@ -855,7 +859,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
             <button
               type="button"
               onClick={onClearInspectedPoint}
-              className="rounded-md p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               aria-label="Close point inspector"
             >
               <X className="h-4 w-4" />
@@ -891,14 +895,14 @@ export const CampusMap: React.FC<CampusMapProps> = ({
               value={pinName}
               onChange={(e) => setPinName(e.target.value)}
               placeholder="Name this spot (e.g. Library, AIML Lab)"
-              className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900 focus:border-campus-blue focus:outline-none"
+              className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-base text-slate-900 focus:border-campus-blue focus:outline-none sm:text-xs"
               required
             />
             <div className="flex gap-1.5">
               <select
                 value={pinCategory}
                 onChange={(e) => setPinCategory(e.target.value as LocationCategory)}
-                className="flex-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] text-slate-700"
+                className="flex-1 rounded-lg border border-slate-200 px-2 py-1.5 text-base text-slate-700 sm:py-1 sm:text-[11px]"
               >
                 <option value="academic_department">Department</option>
                 <option value="library">Library</option>
@@ -912,12 +916,12 @@ export const CampusMap: React.FC<CampusMapProps> = ({
                 value={pinFloor}
                 onChange={(e) => setPinFloor(e.target.value)}
                 placeholder="Floor"
-                className="w-20 rounded-lg border border-slate-200 px-2 py-1 text-[11px] text-slate-700"
+                className="w-20 rounded-lg border border-slate-200 px-2 py-1.5 text-base text-slate-700 sm:py-1 sm:text-[11px]"
               />
             </div>
             <button
               type="submit"
-              className="w-full rounded-lg bg-campus-blue py-1.5 text-xs font-semibold text-white transition hover:bg-campus-blueDark"
+              className="w-full rounded-lg bg-campus-blue py-2 text-xs font-semibold text-white transition hover:bg-campus-blueDark sm:py-1.5"
             >
               Save Campus Location Pin
             </button>
@@ -925,13 +929,21 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         </div>
       )}
 
-      {/* Bottom-Right Zoom & GPS Controls */}
-      <div className="absolute bottom-8 right-3 z-10 flex flex-col items-center gap-2">
+      {/* Bottom-Right Zoom & GPS Controls (automatically lifted above mobile bottom route bar) */}
+      <div
+        className={`absolute right-2.5 z-10 flex flex-col items-center gap-2 sm:right-3 ${
+          activeRoute?.found
+            ? isNavigating
+              ? 'bottom-28 sm:bottom-8'
+              : 'bottom-20 sm:bottom-8'
+            : 'bottom-4 sm:bottom-8'
+        }`}
+      >
         <div className="flex flex-col overflow-hidden rounded-xl bg-white shadow-lg">
           <button
             type="button"
             onClick={() => mapRef.current?.zoomIn()}
-            className="flex h-9 w-9 items-center justify-center border-b border-slate-100 text-slate-700 hover:bg-slate-50"
+            className="flex h-10 w-10 items-center justify-center border-b border-slate-100 text-slate-700 hover:bg-slate-50 sm:h-9 sm:w-9"
             title="Zoom in"
             aria-label="Zoom in"
           >
@@ -940,7 +952,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           <button
             type="button"
             onClick={() => mapRef.current?.zoomOut()}
-            className="flex h-9 w-9 items-center justify-center text-slate-700 hover:bg-slate-50"
+            className="flex h-10 w-10 items-center justify-center text-slate-700 hover:bg-slate-50 sm:h-9 sm:w-9"
             title="Zoom out"
             aria-label="Zoom out"
           >
@@ -951,7 +963,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         <button
           type="button"
           onClick={handleRotate90}
-          className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-slate-700 shadow-lg hover:bg-slate-50"
+          className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-slate-700 shadow-lg hover:bg-slate-50 sm:h-9 sm:w-9"
           title={`Rotate map 90° (current: ${bearing}°)`}
           aria-label="Rotate map 90 degrees"
         >
@@ -961,7 +973,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         <button
           type="button"
           onClick={handleFitCampus}
-          className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-slate-700 shadow-lg hover:bg-slate-50"
+          className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-slate-700 shadow-lg hover:bg-slate-50 sm:h-9 sm:w-9"
           title="Center campus in 90° landscape view"
           aria-label="Center on campus boundary"
         >
@@ -971,7 +983,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         <button
           type="button"
           onClick={handleCenterGps}
-          className={`flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-lg hover:bg-slate-50 ${
+          className={`flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-lg hover:bg-slate-50 sm:h-9 sm:w-9 ${
             gpsPosition ? 'text-campus-blue' : 'text-slate-700'
           }`}
           title="My GPS location"
@@ -983,7 +995,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
       {/* Expandable Google Maps Step-by-Step Directions Drawer */}
       {isNavigating && activeRoute?.found && stepsDrawerOpen && (
-        <div className="absolute bottom-20 left-3 right-3 z-20 max-h-56 overflow-y-auto rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-2xl backdrop-blur md:right-auto md:w-[400px]">
+        <div className="absolute bottom-24 left-2.5 right-2.5 z-20 max-h-[38dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-2xl backdrop-blur sm:bottom-20 sm:left-3 md:right-auto md:w-[400px]">
           <div className="flex items-center justify-between border-b border-slate-100 px-2 py-1.5">
             <span className="text-xs font-bold text-slate-900">
               Turn-by-Turn Steps to {destinationName}
@@ -991,7 +1003,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
             <button
               type="button"
               onClick={() => setStepsDrawerOpen(false)}
-              className="rounded p-0.5 text-slate-400 hover:bg-slate-100"
+              className="rounded p-1 text-slate-400 hover:bg-slate-100"
               aria-label="Close steps drawer"
             >
               <X className="h-4 w-4" />
@@ -1005,7 +1017,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
                   key={`${step.nodeId}-${idx}`}
                   type="button"
                   onClick={() => onSpeakStep?.(step.text)}
-                  className={`flex w-full items-center gap-2.5 px-2 py-2 text-left text-xs transition hover:bg-slate-50 ${
+                  className={`flex w-full items-center gap-2.5 px-2 py-2.5 text-left text-xs transition hover:bg-slate-50 ${
                     isCurrent ? 'bg-emerald-50 font-semibold text-emerald-950' : 'text-slate-700'
                   }`}
                 >
@@ -1033,10 +1045,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         </div>
       )}
 
-      {/* Bottom-Left Floating Navigation / Route Preview Bar */}
+      {/* Bottom Floating Navigation / Route Preview Bar */}
       {activeRoute?.found && currentStep && (
-        <div className="absolute bottom-3 left-3 right-16 z-10 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/95 px-3.5 py-2.5 shadow-2xl backdrop-blur md:right-auto md:min-w-[390px]">
-          <div className="flex items-center gap-2.5">
+        <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/95 px-3 py-2 shadow-2xl backdrop-blur sm:bottom-3 sm:left-3 sm:right-auto sm:min-w-[390px] sm:px-3.5 sm:py-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
               {isNavigating ? (
                 <Navigation className="h-4 w-4" />
@@ -1044,13 +1056,13 @@ export const CampusMap: React.FC<CampusMapProps> = ({
                 <Footprints className="h-4 w-4" />
               )}
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900">
                 <span>{walkingMinutes} min</span>
                 <span className="text-slate-300">·</span>
                 <span className="text-emerald-700">{totalDisplayMeters} m</span>
               </div>
-              <div className="max-w-[200px] truncate text-[11px] text-slate-500">
+              <div className="max-w-[175px] truncate text-[11px] text-slate-500 sm:max-w-[200px]">
                 {isNavigating ? `To ${destinationName}` : currentStep.text}
               </div>
             </div>
@@ -1061,7 +1073,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
               <button
                 type="button"
                 onClick={onToggleSimulateWalk}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold transition sm:py-1.5 sm:text-[11px] ${
                   isSimulatingWalk
                     ? 'bg-amber-100 text-amber-900 hover:bg-amber-200'
                     : 'bg-blue-50 text-campus-blue hover:bg-blue-100'
@@ -1070,13 +1082,13 @@ export const CampusMap: React.FC<CampusMapProps> = ({
               >
                 {isSimulatingWalk ? (
                   <>
-                    <Pause className="h-3 w-3" />
+                    <Pause className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                     <span>Pause</span>
                   </>
                 ) : (
                   <>
-                    <Play className="h-3 w-3" />
-                    <span>Simulate Walk</span>
+                    <Play className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+                    <span>Simulate</span>
                   </>
                 )}
               </button>
@@ -1085,24 +1097,24 @@ export const CampusMap: React.FC<CampusMapProps> = ({
                 type="button"
                 onClick={onAdvanceStep}
                 disabled={safeStepIndex >= routeSteps.length - 1}
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-40 sm:px-2 sm:py-1.5 sm:text-[11px]"
                 title="Advance to next turn"
               >
-                <SkipForward className="h-3 w-3" />
+                <SkipForward className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                 <span>Next</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setStepsDrawerOpen((prev) => !prev)}
-                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold transition sm:px-2 sm:py-1.5 sm:text-[11px] ${
                   stepsDrawerOpen
                     ? 'bg-slate-900 text-white'
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                 }`}
                 title="View all turn-by-turn steps"
               >
-                <ListOrdered className="h-3 w-3" />
+                <ListOrdered className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                 <span>Steps</span>
               </button>
 
@@ -1110,10 +1122,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
                 <button
                   type="button"
                   onClick={handleRecenterNavigation}
-                  className="inline-flex items-center gap-1 rounded-lg bg-sky-100 px-2 py-1.5 text-[11px] font-semibold text-sky-900 hover:bg-sky-200"
+                  className="inline-flex items-center gap-1 rounded-lg bg-sky-100 px-2.5 py-2 text-xs font-semibold text-sky-900 hover:bg-sky-200 sm:px-2 sm:py-1.5 sm:text-[11px]"
                   title="Re-center on live route"
                 >
-                  <Compass className="h-3 w-3" />
+                  <Compass className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                   <span>Re-center</span>
                 </button>
               )}
@@ -1121,7 +1133,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
               <button
                 type="button"
                 onClick={onStopNavigation}
-                className="rounded-lg bg-red-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-red-700"
+                className="rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700 sm:px-2.5 sm:py-1.5 sm:text-[11px]"
               >
                 Exit
               </button>
@@ -1131,7 +1143,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
               <button
                 type="button"
                 onClick={() => onSpeakStep(currentStep.text)}
-                className="rounded-lg bg-blue-50 p-1.5 text-campus-blue hover:bg-blue-100"
+                className="rounded-lg bg-blue-50 p-2 text-campus-blue hover:bg-blue-100 sm:p-1.5"
                 title="Speak route preview"
                 aria-label="Speak route preview"
               >

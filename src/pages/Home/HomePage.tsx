@@ -13,6 +13,7 @@ import {
   LIVE_GPS_START_ID,
   Sidebar,
   type LocationPermissionState,
+  type MobileSheetMode,
 } from '../../components/Navigation/Sidebar';
 import { VoiceAssistantPanel } from '../../components/Voice/VoiceAssistantPanel';
 import {
@@ -64,6 +65,8 @@ export const HomePage: React.FC = () => {
     () => loadStoredLocations()[2]?.id ?? loadStoredLocations()[0]?.id ?? 'main-building'
   );
   const [isNavigating, setIsNavigating] = useState(false);
+  const [mobileSheetMode, setMobileSheetMode] =
+    useState<MobileSheetMode>('planner');
   const [language, setLanguage] = useState<LanguageCode>('en');
   const [liveLabelsEnabled, setLiveLabelsEnabled] = useState(true);
   const [gpsPosition, setGpsPosition] = useState<GpsPosition | null>(null);
@@ -323,6 +326,7 @@ export const HomePage: React.FC = () => {
       setIsSimulatingWalk(false);
       setSimulatedPosition(null);
       setIsNavigating(true);
+      setMobileSheetMode('collapsed');
       setVoiceFeedback(null);
 
       const route = computeRoute(targetStart, targetDest);
@@ -392,6 +396,7 @@ export const HomePage: React.FC = () => {
 
   const handleStopNavigation = useCallback(() => {
     setIsNavigating(false);
+    setMobileSheetMode('planner');
     setIsSimulatingWalk(false);
     setSimulatedPosition(null);
     setLiveAnnouncementText(null);
@@ -734,29 +739,29 @@ export const HomePage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-100 via-blue-50/40 to-slate-100 p-2 sm:p-4">
-      <div className="mx-auto flex max-w-[1380px] flex-col gap-4">
-        <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl">
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-900 px-4 py-2.5 text-white">
-            <div className="flex items-center gap-3">
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-campus-blue text-white shadow">
+    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-900 lg:block lg:h-auto lg:min-h-screen lg:bg-gradient-to-b lg:from-slate-100 lg:via-blue-50/40 lg:to-slate-100 lg:p-4">
+      <div className="flex min-h-0 flex-1 flex-col lg:mx-auto lg:max-w-[1380px] lg:gap-4">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white lg:rounded-2xl lg:border lg:border-slate-200/90 lg:shadow-2xl">
+          <header className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-slate-900 px-3 py-2 text-white sm:px-4 sm:py-2.5">
+            <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-campus-blue text-white shadow">
                 <GraduationCap className="h-4 w-4" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-sm font-bold tracking-tight">
-                  <span>CampusNav</span>
+                  <span className="truncate">CampusNav</span>
                   <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
                     Kusnur
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-400">
+                <p className="hidden truncate text-[11px] text-slate-400 sm:block">
                   Shetty Institute of Technology · Live Satellite Campus Navigation
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-xs sm:gap-1.5 sm:px-2.5">
                 <Globe className="h-3.5 w-3.5 text-sky-400" />
                 <select
                   value={language}
@@ -770,7 +775,7 @@ export const HomePage: React.FC = () => {
                       value={lang.code}
                       className="bg-slate-900 text-white"
                     >
-                      {lang.nativeName} ({lang.name})
+                      {lang.nativeName}
                     </option>
                   ))}
                 </select>
@@ -778,7 +783,8 @@ export const HomePage: React.FC = () => {
 
               <Link
                 to="/explore"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 sm:px-2.5"
+                title="Explore campus photos"
               >
                 <Compass className="h-3.5 w-3.5 text-sky-400" />
                 <span className="hidden sm:inline">Explore</span>
@@ -786,7 +792,7 @@ export const HomePage: React.FC = () => {
 
               <Link
                 to="/admin"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-campus-blue px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-campus-blueDark"
+                className="inline-flex items-center gap-1 rounded-lg bg-campus-blue px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-campus-blueDark"
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
                 <span>Admin</span>
@@ -794,8 +800,8 @@ export const HomePage: React.FC = () => {
             </div>
           </header>
 
-          <div className="flex flex-col lg:h-[610px] lg:flex-row">
-            <div className="order-2 lg:order-1 lg:h-full">
+          <div className="flex min-h-0 flex-1 flex-col lg:h-[610px] lg:flex-none lg:flex-row">
+            <div className="order-2 shrink-0 lg:order-1 lg:h-full">
               <Sidebar
                 locations={locations}
                 searchQuery={searchQuery}
@@ -811,6 +817,11 @@ export const HomePage: React.FC = () => {
                 locationPermissionState={locationPermissionState}
                 onRequestLocationAccess={() => void handleRequestGps()}
                 isNavigating={isNavigating}
+                isListening={isListening}
+                lastTranscript={lastTranscript}
+                voiceFeedback={voiceFeedback}
+                mobileSheetMode={mobileSheetMode}
+                onChangeMobileSheetMode={setMobileSheetMode}
                 onStartNavigation={() => handleStartNavigation()}
                 onStopNavigation={handleStopNavigation}
                 onTriggerVoiceSearch={handleToggleListening}
@@ -821,7 +832,7 @@ export const HomePage: React.FC = () => {
               />
             </div>
 
-            <div className="order-1 aspect-[16/9] w-full lg:order-2 lg:aspect-auto lg:h-full lg:flex-1">
+            <div className="order-1 min-h-0 flex-1 w-full lg:order-2 lg:h-full">
               <CampusMap
                 locations={locations}
                 liveOsmFeatures={liveFeed.osmFeatures}
@@ -869,7 +880,7 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
 
-        <div>
+        <div className="hidden lg:block">
           <VoiceAssistantPanel
             activeRoute={activeRoute}
             routeSteps={routeSteps}

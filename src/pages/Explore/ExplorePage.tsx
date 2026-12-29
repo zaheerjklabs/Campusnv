@@ -9,9 +9,9 @@ export const ExplorePage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white px-6 py-4">
-        <div className="mx-auto flex max-w-5xl items-center justify-between">
-          <div className="flex items-center gap-3">
+      <header className="border-b border-slate-200 bg-white px-4 py-3 sm:px-6 sm:py-4">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <Link
               to="/"
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
@@ -20,7 +20,7 @@ export const ExplorePage: React.FC = () => {
               Back to Satellite Map
             </Link>
             <div>
-              <h1 className="text-lg font-bold text-slate-900">
+              <h1 className="text-base font-bold text-slate-900 sm:text-lg">
                 Virtual Campus Exploration
               </h1>
               <p className="text-xs text-slate-500">
