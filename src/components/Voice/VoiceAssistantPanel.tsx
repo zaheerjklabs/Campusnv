@@ -1,6 +1,9 @@
 import React from 'react';
 import {
   ArrowUp,
+  CornerUpLeft,
+  CornerUpRight,
+  Flag,
   Mic,
   MicOff,
   RotateCcw,
@@ -9,10 +12,16 @@ import {
 } from 'lucide-react';
 import type { RouteStepInstruction } from '../../algorithms/directions';
 import type { RoutePathResult } from '../../algorithms/astar';
+import type { TurnInstructionType } from '../../services/voice';
 
 interface VoiceAssistantPanelProps {
   activeRoute: RoutePathResult | null;
   routeSteps: RouteStepInstruction[];
+  activeStepIndex?: number;
+  liveAnnouncementText?: string | null;
+  distanceToNextTurnMeters?: number | null;
+  remainingDistanceMeters?: number | null;
+  remainingEtaMinutes?: number | null;
   isListening: boolean;
   voiceEnabled: boolean;
   lastTranscript: string | null;
@@ -22,9 +31,27 @@ interface VoiceAssistantPanelProps {
   onRepeatInstruction: () => void;
 }
 
+function renderTurnIcon(type?: TurnInstructionType) {
+  switch (type) {
+    case 'turn_left':
+      return <CornerUpLeft className="h-5 w-5" />;
+    case 'turn_right':
+      return <CornerUpRight className="h-5 w-5" />;
+    case 'arrive':
+      return <Flag className="h-5 w-5" />;
+    default:
+      return <ArrowUp className="h-5 w-5" />;
+  }
+}
+
 export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
   activeRoute,
   routeSteps,
+  activeStepIndex = 1,
+  liveAnnouncementText,
+  distanceToNextTurnMeters,
+  remainingDistanceMeters,
+  remainingEtaMinutes,
   isListening,
   voiceEnabled,
   lastTranscript,
@@ -33,29 +60,40 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
   onToggleVoiceEnabled,
   onRepeatInstruction,
 }) => {
-  const headlineStep = routeSteps[1] ?? routeSteps[0] ?? null;
-  const walkingMinutes = activeRoute?.found
-    ? Math.max(1, Math.round(activeRoute.totalDistanceMeters / 75))
-    : null;
+  const safeIndex = Math.min(
+    Math.max(0, activeStepIndex),
+    Math.max(0, routeSteps.length - 1)
+  );
+  const headlineStep = routeSteps[safeIndex] ?? routeSteps[1] ?? routeSteps[0] ?? null;
+  const displayMeters =
+    remainingDistanceMeters ?? activeRoute?.totalDistanceMeters ?? 0;
+  const walkingMinutes =
+    remainingEtaMinutes ??
+    (activeRoute?.found ? Math.max(1, Math.round(displayMeters / 75)) : null);
 
   return (
     <section className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg">
       {/* Top Turn-by-Turn Mobile-Style Banner */}
-      <div className="bg-gradient-to-r from-campus-blue to-blue-600 px-4 py-3 text-white">
+      <div className="bg-gradient-to-r from-emerald-700 to-emerald-600 px-4 py-3 text-white">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
-            <ArrowUp className="h-5 w-5" />
+            {renderTurnIcon(headlineStep?.type)}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-[11px] font-medium uppercase tracking-wide text-blue-100">
+            <div className="text-[11px] font-medium uppercase tracking-wide text-emerald-100">
               {activeRoute?.found
-                ? `${walkingMinutes} min · ${activeRoute.totalDistanceMeters} m`
-                : 'Turn-by-Turn Voice Guidance'}
+                ? `${walkingMinutes} min · ${displayMeters} m remaining${
+                    distanceToNextTurnMeters !== null &&
+                    distanceToNextTurnMeters !== undefined
+                      ? ` · Next turn ${distanceToNextTurnMeters} m`
+                      : ''
+                  }`
+                : 'Google Maps-Style Voice Guidance'}
             </div>
             <div className="truncate text-sm font-bold">
-              {headlineStep
-                ? headlineStep.text
-                : 'Select destination & tap Start Navigation'}
+              {liveAnnouncementText ||
+                headlineStep?.text ||
+                'Select From & To destination & tap Start Navigation'}
             </div>
           </div>
         </div>
@@ -110,8 +148,8 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
         <div>
           <p className="text-xs font-semibold text-slate-800">
             {isListening
-              ? 'Listening... say "Take me to Main Building"'
-              : 'Just Say... "Take me to Main Building"'}
+              ? 'Listening... say "Take me to Canteen" or "From Gate to Office"'
+              : 'Say "Take me to Canteen", "From Gate to Office", "Next step", or "Stop"'}
           </p>
           {lastTranscript && (
             <p className="mt-1 text-[11px] font-medium text-campus-blue">

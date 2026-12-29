@@ -1,4 +1,5 @@
-import type { GpsPosition } from '../types/campus';
+import * as turf from '@turf/turf';
+import type { GpsPosition, NavigationNode } from '../types/campus';
 
 export type GpsErrorCode =
   | 'unsupported'
@@ -106,4 +107,47 @@ export function watchGpsPosition(callbacks: GpsWatchCallbacks): () => void {
   return () => {
     navigator.geolocation.clearWatch(watchId);
   };
+}
+
+export function findNearestCampusNode(
+  latitude: number,
+  longitude: number,
+  nodes: NavigationNode[]
+): { node: NavigationNode; distanceMeters: number } | null {
+  if (nodes.length === 0) return null;
+
+  const userPt = turf.point([longitude, latitude]);
+  let bestNode = nodes[0];
+  let minDistance = Infinity;
+
+  for (const node of nodes) {
+    const d = turf.distance(userPt, turf.point([node.longitude, node.latitude]), {
+      units: 'meters',
+    });
+    if (d < minDistance) {
+      minDistance = d;
+      bestNode = node;
+    }
+  }
+
+  return {
+    node: bestNode,
+    distanceMeters: Math.round(minDistance),
+  };
+}
+
+export function getDistanceFromRouteMeters(
+  latitude: number,
+  longitude: number,
+  geometry: [number, number][]
+): number {
+  if (geometry.length === 0) return Infinity;
+  const userPt = turf.point([longitude, latitude]);
+  if (geometry.length === 1) {
+    return Math.round(
+      turf.distance(userPt, turf.point(geometry[0]), { units: 'meters' })
+    );
+  }
+  const line = turf.lineString(geometry);
+  return Math.round(turf.pointToLineDistance(userPt, line, { units: 'meters' }));
 }

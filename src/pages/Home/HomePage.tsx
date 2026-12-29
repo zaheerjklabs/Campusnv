@@ -1,15 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import * as turf from '@turf/turf';
 import { Compass, Globe, GraduationCap, ShieldCheck } from 'lucide-react';
 import { findRouteAStar, type RoutePathResult } from '../../algorithms/astar';
 import {
   buildTurnInstructions,
+  evaluateNavigationProgress,
   type RouteStepInstruction,
 } from '../../algorithms/directions';
 import { CampusMap } from '../../components/Map/CampusMap';
-import { Sidebar } from '../../components/Navigation/Sidebar';
+import {
+  LIVE_GPS_START_ID,
+  Sidebar,
+  type LocationPermissionState,
+} from '../../components/Navigation/Sidebar';
 import { VoiceAssistantPanel } from '../../components/Voice/VoiceAssistantPanel';
-import { requestSingleGpsPosition } from '../../services/gps';
+import {
+  findNearestCampusNode,
+  isGeolocationSupported,
+  requestSingleGpsPosition,
+  watchGpsPosition,
+} from '../../services/gps';
 import {
   buildCampusNavigationGraph,
   deleteStoredLocation,
@@ -27,6 +38,8 @@ import {
 } from '../../services/liveGeo';
 import {
   SUPPORTED_LANGUAGES,
+  formatLiveNavigationCallout,
+  parseVoiceCommand,
   speakInstruction,
   startVoiceRecognition,
   stopSpeaking,
@@ -55,6 +68,28 @@ export const HomePage: React.FC = () => {
   const [liveLabelsEnabled, setLiveLabelsEnabled] = useState(true);
   const [gpsPosition, setGpsPosition] = useState<GpsPosition | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
+  const [locationPermissionState, setLocationPermissionState] =
+    useState<LocationPermissionState>('idle');
+
+  const [activeStepIndex, setActiveStepIndex] = useState(1);
+  const [distanceToNextTurnMeters, setDistanceToNextTurnMeters] = useState<
+    number | null
+  >(null);
+  const [remainingDistanceMeters, setRemainingDistanceMeters] = useState<
+    number | null
+  >(null);
+  const [remainingEtaMinutes, setRemainingEtaMinutes] = useState<number | null>(
+    null
+  );
+  const [liveAnnouncementText, setLiveAnnouncementText] = useState<string | null>(
+    null
+  );
+  const [isSimulatingWalk, setIsSimulatingWalk] = useState(false);
+  const [simulatedPosition, setSimulatedPosition] = useState<{
+    latitude: number;
+    longitude: number;
+    heading: number | null;
+  } | null>(null);
 
   const [liveFeed, setLiveFeed] = useState<LiveCampusFeed>({
     campusSummary: null,
@@ -74,13 +109,97 @@ export const HomePage: React.FC = () => {
   const [isListening, setIsListening] = useState(false);
   const [lastTranscript, setLastTranscript] = useState<string | null>(null);
   const [voiceFeedback, setVoiceFeedback] = useState<string | null>(null);
+
   const stopListeningRef = useRef<(() => void) | null>(null);
   const inspectAbortRef = useRef<AbortController | null>(null);
+  const gpsWatchStopRef = useRef<(() => void) | null>(null);
+  const userPickedStartRef = useRef(false);
+  const announcedKeysRef = useRef<Set<string>>(new Set());
+  const simDistanceRef = useRef(0);
 
   const { nodes: graphNodes, edges: graphEdges } = useMemo(
     () => buildCampusNavigationGraph(locations, customEdges),
     [locations, customEdges]
   );
+
+  const gpsNearest = useMemo(() => {
+    if (!gpsPosition) return null;
+    return findNearestCampusNode(
+      gpsPosition.latitude,
+      gpsPosition.longitude,
+      graphNodes
+    );
+  }, [gpsPosition, graphNodes]);
+
+  const gpsDistanceFromCampusMeters = gpsNearest?.distanceMeters ?? null;
+
+  const startLiveGpsWatch = useCallback(() => {
+    gpsWatchStopRef.current?.();
+    gpsWatchStopRef.current = watchGpsPosition({
+      onUpdate: (pos) => {
+        setGpsPosition(pos);
+        setGpsError(null);
+        setLocationPermissionState('granted');
+        if (!userPickedStartRef.current) {
+          setStartLocationId(LIVE_GPS_START_ID);
+        }
+      },
+      onError: (code, message) => {
+        if (code === 'permission_denied') {
+          setLocationPermissionState('denied');
+        } else if (code === 'unsupported') {
+          setLocationPermissionState('unavailable');
+        }
+        setGpsError(message);
+      },
+    });
+  }, []);
+
+  const handleRequestGps = useCallback(async () => {
+    if (!isGeolocationSupported()) {
+      setLocationPermissionState('unavailable');
+      setGpsError('Geolocation is not supported by this browser. Select a From location manually.');
+      return;
+    }
+
+    setGpsError(null);
+    setLocationPermissionState((prev) => (prev === 'granted' ? 'granted' : 'requesting'));
+
+    try {
+      const pos = await requestSingleGpsPosition();
+      setGpsPosition(pos);
+      setLocationPermissionState('granted');
+      if (!userPickedStartRef.current) {
+        setStartLocationId(LIVE_GPS_START_ID);
+      }
+      startLiveGpsWatch();
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : 'unknown';
+      const message =
+        typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : 'Unable to retrieve GPS position.';
+      if (code === 'permission_denied') {
+        setLocationPermissionState('denied');
+      } else if (code === 'unsupported') {
+        setLocationPermissionState('unavailable');
+      } else {
+        setLocationPermissionState((prev) => (prev === 'granted' ? 'granted' : 'denied'));
+      }
+      setGpsError(message);
+    }
+  }, [startLiveGpsWatch]);
+
+  // Ask for location access automatically as the user enters the website
+  useEffect(() => {
+    void handleRequestGps();
+    return () => {
+      gpsWatchStopRef.current?.();
+    };
+  }, [handleRequestGps]);
 
   const refreshLiveGeoFeed = useCallback(async () => {
     setLiveFeed((prev) => ({
@@ -121,19 +240,51 @@ export const HomePage: React.FC = () => {
     void refreshLiveGeoFeed();
   }, [refreshLiveGeoFeed]);
 
-  const computeRoute = useCallback(
-    (startId: string, destId: string): RoutePathResult | null => {
-      const startNodeId = getGraphNodeIdForLocation(startId);
-      const goalNodeId = getGraphNodeIdForLocation(destId);
-      return findRouteAStar(graphNodes, graphEdges, startNodeId, goalNodeId);
+  const resolveStartNodeId = useCallback(
+    (startId: string): string => {
+      if (startId === LIVE_GPS_START_ID) {
+        if (gpsNearest && gpsNearest.distanceMeters <= 300) {
+          return gpsNearest.node.id;
+        }
+        return getGraphNodeIdForLocation('shetty-inst-ave');
+      }
+      return getGraphNodeIdForLocation(startId);
     },
-    [graphNodes, graphEdges]
+    [gpsNearest]
   );
 
-  const activeRoute: RoutePathResult | null = useMemo(() => {
-    if (!isNavigating) return null;
-    return computeRoute(startLocationId, destinationId);
-  }, [isNavigating, startLocationId, destinationId, computeRoute]);
+  const computeRoute = useCallback(
+    (startId: string, destId: string): RoutePathResult | null => {
+      const startNodeId = resolveStartNodeId(startId);
+      const goalNodeId = getGraphNodeIdForLocation(destId);
+      const result = findRouteAStar(graphNodes, graphEdges, startNodeId, goalNodeId);
+
+      if (
+        result.found &&
+        startId === LIVE_GPS_START_ID &&
+        gpsPosition &&
+        gpsNearest &&
+        gpsNearest.distanceMeters <= 300 &&
+        gpsNearest.distanceMeters > 4
+      ) {
+        return {
+          ...result,
+          totalDistanceMeters: result.totalDistanceMeters + gpsNearest.distanceMeters,
+          geometry: [
+            [gpsPosition.longitude, gpsPosition.latitude],
+            ...result.geometry,
+          ],
+        };
+      }
+      return result;
+    },
+    [graphNodes, graphEdges, resolveStartNodeId, gpsPosition, gpsNearest]
+  );
+
+  const activeRoute: RoutePathResult | null = useMemo(
+    () => computeRoute(startLocationId, destinationId),
+    [startLocationId, destinationId, computeRoute]
+  );
 
   const routeSteps: RouteStepInstruction[] = useMemo(() => {
     if (!activeRoute?.found) return [];
@@ -144,32 +295,312 @@ export const HomePage: React.FC = () => {
     return buildTurnInstructions(orderedNodes, language);
   }, [activeRoute, graphNodes, language]);
 
-  const speakIfEnabled = (text: string) => {
-    if (!voiceEnabled || !text) return;
-    speakInstruction(text, language);
+  const destinationLocation = useMemo(
+    () => locations.find((l) => l.id === destinationId) ?? null,
+    [locations, destinationId]
+  );
+
+  const speakIfEnabled = useCallback(
+    (text: string) => {
+      if (!voiceEnabled || !text) return;
+      speakInstruction(text, language);
+    },
+    [voiceEnabled, language]
+  );
+
+  const handleStartNavigation = useCallback(
+    (customDestId?: string, customStartId?: string) => {
+      const targetStart = customStartId ?? startLocationId;
+      const targetDest = customDestId ?? destinationId;
+      if (customStartId) {
+        userPickedStartRef.current = customStartId !== LIVE_GPS_START_ID;
+        setStartLocationId(customStartId);
+      }
+      if (customDestId) setDestinationId(customDestId);
+
+      announcedKeysRef.current.clear();
+      simDistanceRef.current = 0;
+      setIsSimulatingWalk(false);
+      setSimulatedPosition(null);
+      setIsNavigating(true);
+      setVoiceFeedback(null);
+
+      const route = computeRoute(targetStart, targetDest);
+      if (route?.found) {
+        const nodeMap = new Map(graphNodes.map((n) => [n.id, n]));
+        const ordered = route.nodeIds
+          .map((id) => nodeMap.get(id))
+          .filter((n): n is NonNullable<typeof n> => Boolean(n));
+        const steps = buildTurnInstructions(ordered, language);
+        const initialIdx = steps.length > 1 ? 1 : 0;
+        setActiveStepIndex(initialIdx);
+        setRemainingDistanceMeters(route.totalDistanceMeters);
+        setRemainingEtaMinutes(Math.max(1, Math.round(route.totalDistanceMeters / 75)));
+
+        const nextTurn = steps[initialIdx];
+        setDistanceToNextTurnMeters(nextTurn?.distanceMeters ?? 0);
+
+        const destName =
+          locations.find((l) => l.id === targetDest)?.name ??
+          ordered[ordered.length - 1]?.name ??
+          'Destination';
+        const overview = formatLiveNavigationCallout({
+          type: 'start',
+          phase: 'overview',
+          language,
+          targetLabel: destName,
+          totalDistanceMeters: route.totalDistanceMeters,
+        });
+
+        let firstCue = '';
+        if (nextTurn) {
+          const dist = nextTurn.distanceMeters;
+          if (nextTurn.type === 'arrive' && dist === 0) {
+            firstCue = formatLiveNavigationCallout({
+              type: 'arrive',
+              phase: 'arrive',
+              language,
+              targetLabel: destName,
+            });
+          } else {
+            const phase = dist >= 65 ? 'ahead' : dist > 12 ? 'approach' : 'now';
+            firstCue = formatLiveNavigationCallout({
+              type: nextTurn.type,
+              phase,
+              language,
+              distanceMeters: dist,
+              targetLabel: nextTurn.targetName,
+            });
+          }
+        }
+
+        const fullAnnouncement = [overview, firstCue].filter(Boolean).join(' ');
+        setLiveAnnouncementText(fullAnnouncement);
+        speakIfEnabled(fullAnnouncement);
+      }
+    },
+    [
+      startLocationId,
+      destinationId,
+      computeRoute,
+      graphNodes,
+      language,
+      locations,
+      speakIfEnabled,
+    ]
+  );
+
+  const handleStopNavigation = useCallback(() => {
+    setIsNavigating(false);
+    setIsSimulatingWalk(false);
+    setSimulatedPosition(null);
+    setLiveAnnouncementText(null);
+    setDistanceToNextTurnMeters(null);
+    setRemainingDistanceMeters(null);
+    setRemainingEtaMinutes(null);
+    announcedKeysRef.current.clear();
+    stopSpeaking();
+  }, []);
+
+  // Evaluate live GPS or simulated walk progress for Google Maps-style callouts
+  useEffect(() => {
+    if (!isNavigating || !activeRoute?.found || routeSteps.length === 0) return;
+
+    const trackedPos = simulatedPosition
+      ? simulatedPosition
+      : gpsPosition &&
+          gpsDistanceFromCampusMeters !== null &&
+          gpsDistanceFromCampusMeters <= 300
+        ? gpsPosition
+        : null;
+
+    if (!trackedPos) return;
+
+    const progress = evaluateNavigationProgress({
+      steps: routeSteps,
+      routeGeometry: activeRoute.geometry,
+      latitude: trackedPos.latitude,
+      longitude: trackedPos.longitude,
+      currentStepIndex: activeStepIndex,
+      announcedKeys: announcedKeysRef.current,
+      language,
+    });
+
+    if (progress.activeStepIndex !== activeStepIndex) {
+      setActiveStepIndex(progress.activeStepIndex);
+    }
+    setDistanceToNextTurnMeters(progress.distanceToNextTurnMeters);
+    setRemainingDistanceMeters(progress.remainingDistanceMeters);
+    setRemainingEtaMinutes(progress.etaMinutes);
+
+    if (progress.announcement) {
+      announcedKeysRef.current.add(progress.announcement.key);
+      setLiveAnnouncementText(progress.announcement.text);
+      speakIfEnabled(progress.announcement.text);
+    }
+
+    // Automatic off-route rerouting when using real live GPS on campus
+    if (progress.shouldReroute && !isSimulatingWalk && gpsNearest) {
+      const rerouted = findRouteAStar(
+        graphNodes,
+        graphEdges,
+        gpsNearest.node.id,
+        getGraphNodeIdForLocation(destinationId)
+      );
+      if (rerouted.found) {
+        announcedKeysRef.current.clear();
+        setActiveStepIndex(rerouted.nodeIds.length > 1 ? 1 : 0);
+      }
+    }
+
+    if (progress.arrived && isSimulatingWalk) {
+      setIsSimulatingWalk(false);
+    }
+  }, [
+    isNavigating,
+    activeRoute,
+    routeSteps,
+    simulatedPosition,
+    gpsPosition,
+    gpsDistanceFromCampusMeters,
+    activeStepIndex,
+    language,
+    speakIfEnabled,
+    isSimulatingWalk,
+    gpsNearest,
+    graphNodes,
+    graphEdges,
+    destinationId,
+  ]);
+
+  // Smooth simulated walking timer along route polyline
+  useEffect(() => {
+    if (!isNavigating || !isSimulatingWalk || !activeRoute?.found) return;
+    if (activeRoute.geometry.length < 2) return;
+
+    const line = turf.lineString(activeRoute.geometry);
+    const totalLenMeters = turf.length(line, { units: 'meters' });
+    if (totalLenMeters <= 0) return;
+
+    const intervalId = window.setInterval(() => {
+      const nextDist = Math.min(totalLenMeters, simDistanceRef.current + 3);
+      simDistanceRef.current = nextDist;
+
+      const pt = turf.along(line, nextDist, { units: 'meters' });
+      const aheadPt = turf.along(
+        line,
+        Math.min(totalLenMeters, nextDist + 4),
+        { units: 'meters' }
+      );
+      const heading =
+        nextDist < totalLenMeters
+          ? turf.bearing(pt, aheadPt)
+          : null;
+
+      setSimulatedPosition({
+        longitude: pt.geometry.coordinates[0],
+        latitude: pt.geometry.coordinates[1],
+        heading,
+      });
+
+      if (nextDist >= totalLenMeters) {
+        window.clearInterval(intervalId);
+      }
+    }, 450);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [isNavigating, isSimulatingWalk, activeRoute]);
+
+  const handleToggleSimulateWalk = () => {
+    if (!activeRoute?.found || activeRoute.geometry.length < 2) return;
+    if (isSimulatingWalk) {
+      setIsSimulatingWalk(false);
+      return;
+    }
+
+    announcedKeysRef.current.clear();
+    simDistanceRef.current = 0;
+    const [startLng, startLat] = activeRoute.geometry[0];
+    setActiveStepIndex(routeSteps.length > 1 ? 1 : 0);
+    setSimulatedPosition({
+      latitude: startLat,
+      longitude: startLng,
+      heading: routeSteps[0]?.bearing ?? 90,
+    });
+    setIsSimulatingWalk(true);
   };
 
-  const handleStartNavigation = (customDestId?: string) => {
-    const targetDest = customDestId ?? destinationId;
-    if (customDestId) setDestinationId(customDestId);
-    setIsNavigating(true);
-    setVoiceFeedback(null);
+  const announceStepAtIndex = (idx: number) => {
+    const step = routeSteps[idx];
+    if (!step) return;
 
-    const route = computeRoute(startLocationId, targetDest);
-    if (route?.found) {
-      const nodeMap = new Map(graphNodes.map((n) => [n.id, n]));
-      const ordered = route.nodeIds
-        .map((id) => nodeMap.get(id))
-        .filter((n): n is NonNullable<typeof n> => Boolean(n));
-      const steps = buildTurnInstructions(ordered, language);
-      const firstGuidance = steps[1]?.text ?? steps[0]?.text ?? '';
-      speakIfEnabled(firstGuidance);
+    let remMeters = 0;
+    for (let i = idx; i < routeSteps.length; i++) {
+      remMeters += routeSteps[i].distanceMeters;
+    }
+    setActiveStepIndex(idx);
+    setDistanceToNextTurnMeters(step.distanceMeters);
+    setRemainingDistanceMeters(step.type === 'arrive' ? 0 : remMeters);
+    setRemainingEtaMinutes(
+      step.type === 'arrive' ? 0 : Math.max(1, Math.round(remMeters / 75))
+    );
+
+    const phase =
+      step.type === 'arrive'
+        ? 'arrive'
+        : step.distanceMeters >= 65
+          ? 'ahead'
+          : step.distanceMeters > 12
+            ? 'approach'
+            : 'now';
+    const text = formatLiveNavigationCallout({
+      type: step.type,
+      phase,
+      language,
+      distanceMeters: step.distanceMeters,
+      targetLabel: step.targetName,
+    });
+    setLiveAnnouncementText(text);
+    speakIfEnabled(text);
+  };
+
+  const handleAdvanceStep = () => {
+    const nextIdx = Math.min(routeSteps.length - 1, activeStepIndex + 1);
+    announceStepAtIndex(nextIdx);
+  };
+
+  const handlePreviousStep = () => {
+    const prevIdx = Math.max(0, activeStepIndex - 1);
+    announceStepAtIndex(prevIdx);
+  };
+
+  const handleChangeStartLocation = (id: string) => {
+    userPickedStartRef.current = id !== LIVE_GPS_START_ID;
+    setStartLocationId(id);
+    if (isNavigating) {
+      handleStartNavigation(destinationId, id);
     }
   };
 
-  const handleStopNavigation = () => {
-    setIsNavigating(false);
-    stopSpeaking();
+  const handleChangeDestination = (id: string) => {
+    setDestinationId(id);
+    if (isNavigating) {
+      handleStartNavigation(id, startLocationId);
+    }
+  };
+
+  const handleSwapLocations = () => {
+    if (startLocationId === LIVE_GPS_START_ID) return;
+    userPickedStartRef.current = true;
+    const prevStart = startLocationId;
+    const prevDest = destinationId;
+    setStartLocationId(prevDest);
+    setDestinationId(prevStart);
+    if (isNavigating) {
+      handleStartNavigation(prevStart, prevDest);
+    }
   };
 
   const handleSelectLocation = (loc: CampusLocation) => {
@@ -228,20 +659,6 @@ export const HomePage: React.FC = () => {
     }
   };
 
-  const handleRequestGps = async () => {
-    setGpsError(null);
-    try {
-      const pos = await requestSingleGpsPosition();
-      setGpsPosition(pos);
-    } catch (err: unknown) {
-      const message =
-        typeof err === 'object' && err !== null && 'message' in err
-          ? String((err as { message: unknown }).message)
-          : 'Unable to retrieve GPS position.';
-      setGpsError(message);
-    }
-  };
-
   const handleToggleListening = () => {
     if (isListening) {
       stopListeningRef.current?.();
@@ -254,33 +671,48 @@ export const HomePage: React.FC = () => {
     stopListeningRef.current = startVoiceRecognition(language, {
       onTranscript: (text) => {
         setLastTranscript(text);
-        const cleaned = text
-          .toLowerCase()
-          .replace(/^(navigate to|take me to|go to|find|show)\s+/i, '')
-          .trim();
-
-        const exact = locations.find(
-          (loc) =>
-            loc.name.toLowerCase() === cleaned ||
-            loc.aliases.some((a) => a.toLowerCase() === cleaned)
-        );
-        const fuzzy =
-          exact ??
-          locations.find(
-            (loc) =>
-              loc.name.toLowerCase().includes(cleaned) ||
-              cleaned.includes(loc.name.toLowerCase()) ||
-              loc.aliases.some((a) => cleaned.includes(a))
-          );
-
-        if (fuzzy) {
-          handleStartNavigation(fuzzy.id);
-        } else if (text.toLowerCase().includes('stop')) {
-          handleStopNavigation();
-        } else {
-          setVoiceFeedback(
-            `No registered campus location matched "${text}". Add it in Admin or click the satellite map.`
-          );
+        const command = parseVoiceCommand(text, locations);
+        switch (command.kind) {
+          case 'route_from_to':
+            handleStartNavigation(command.toLocation.id, command.fromLocation.id);
+            break;
+          case 'navigate_to':
+            handleStartNavigation(command.location.id);
+            break;
+          case 'stop':
+            handleStopNavigation();
+            break;
+          case 'next_step':
+            if (isNavigating) {
+              handleAdvanceStep();
+            } else {
+              handleStartNavigation();
+            }
+            break;
+          case 'repeat': {
+            const msg =
+              liveAnnouncementText ??
+              routeSteps[activeStepIndex]?.text ??
+              routeSteps[1]?.text ??
+              routeSteps[0]?.text;
+            if (msg) speakInstruction(msg, language);
+            break;
+          }
+          case 'mute':
+            setVoiceEnabled(false);
+            stopSpeaking();
+            break;
+          case 'unmute':
+            setVoiceEnabled(true);
+            break;
+          case 'recenter':
+            void handleRequestGps();
+            break;
+          default:
+            setVoiceFeedback(
+              `No registered campus location matched "${text}". Try "Take me to Canteen" or "From Gate to Office".`
+            );
+            break;
         }
       },
       onError: (msg) => setVoiceFeedback(msg),
@@ -289,7 +721,11 @@ export const HomePage: React.FC = () => {
   };
 
   const handleRepeatInstruction = () => {
-    const text = routeSteps[1]?.text ?? routeSteps[0]?.text;
+    const text =
+      liveAnnouncementText ??
+      routeSteps[activeStepIndex]?.text ??
+      routeSteps[1]?.text ??
+      routeSteps[0]?.text;
     if (text) {
       speakInstruction(text, language);
     } else {
@@ -358,16 +794,22 @@ export const HomePage: React.FC = () => {
             </div>
           </header>
 
-          <div className="flex flex-col lg:h-[580px] lg:flex-row">
+          <div className="flex flex-col lg:h-[610px] lg:flex-row">
             <div className="order-2 lg:order-1 lg:h-full">
               <Sidebar
                 locations={locations}
                 searchQuery={searchQuery}
                 onSearchChange={setSearchQuery}
                 startLocationId={startLocationId}
-                onChangeStartLocation={setStartLocationId}
+                onChangeStartLocation={handleChangeStartLocation}
                 destinationId={destinationId}
-                onChangeDestination={setDestinationId}
+                onChangeDestination={handleChangeDestination}
+                onSwapLocations={handleSwapLocations}
+                previewRoute={activeRoute}
+                gpsPosition={gpsPosition}
+                gpsDistanceFromCampusMeters={gpsDistanceFromCampusMeters}
+                locationPermissionState={locationPermissionState}
+                onRequestLocationAccess={() => void handleRequestGps()}
                 isNavigating={isNavigating}
                 onStartNavigation={() => handleStartNavigation()}
                 onStopNavigation={handleStopNavigation}
@@ -387,11 +829,31 @@ export const HomePage: React.FC = () => {
                 onToggleLiveLabels={() => setLiveLabelsEnabled((prev) => !prev)}
                 gpsPosition={gpsPosition}
                 gpsError={gpsError}
-                onRequestGps={handleRequestGps}
+                locationPermissionState={locationPermissionState}
+                onRequestGps={() => void handleRequestGps()}
                 selectedDestinationId={destinationId}
+                destinationName={destinationLocation?.name ?? 'Destination'}
                 onSelectLocation={handleSelectLocation}
+                isNavigating={isNavigating}
                 activeRoute={activeRoute}
                 routeSteps={routeSteps}
+                activeStepIndex={activeStepIndex}
+                distanceToNextTurnMeters={distanceToNextTurnMeters}
+                remainingDistanceMeters={remainingDistanceMeters}
+                remainingEtaMinutes={remainingEtaMinutes}
+                liveAnnouncementText={liveAnnouncementText}
+                voiceEnabled={voiceEnabled}
+                onToggleVoiceEnabled={() => {
+                  const next = !voiceEnabled;
+                  setVoiceEnabled(next);
+                  if (!next) stopSpeaking();
+                }}
+                onStopNavigation={handleStopNavigation}
+                onAdvanceStep={handleAdvanceStep}
+                onPreviousStep={handlePreviousStep}
+                isSimulatingWalk={isSimulatingWalk}
+                onToggleSimulateWalk={handleToggleSimulateWalk}
+                simulatedPosition={simulatedPosition}
                 onSpeakStep={speakIfEnabled}
                 inspectedPoint={inspectedPoint}
                 inspectedGeo={inspectedGeo}
@@ -411,6 +873,11 @@ export const HomePage: React.FC = () => {
           <VoiceAssistantPanel
             activeRoute={activeRoute}
             routeSteps={routeSteps}
+            activeStepIndex={activeStepIndex}
+            liveAnnouncementText={liveAnnouncementText}
+            distanceToNextTurnMeters={distanceToNextTurnMeters}
+            remainingDistanceMeters={remainingDistanceMeters}
+            remainingEtaMinutes={remainingEtaMinutes}
             isListening={isListening}
             voiceEnabled={voiceEnabled}
             lastTranscript={lastTranscript}

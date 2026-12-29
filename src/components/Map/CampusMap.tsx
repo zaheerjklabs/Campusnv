@@ -2,16 +2,28 @@ import React, { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import {
   AlertTriangle,
+  ArrowUp,
+  ChevronDown,
+  ChevronUp,
+  Compass,
+  CornerUpLeft,
   CornerUpRight,
   Crosshair,
+  Flag,
   Footprints,
+  ListOrdered,
   LocateFixed,
   MapPinPlus,
   Minus,
+  Navigation,
+  Pause,
+  Play,
   Plus,
   RotateCw,
   Satellite,
+  SkipForward,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -19,11 +31,14 @@ import {
   getCampusBounds,
   getCampusCenter,
   getCampusMaxBounds,
+  isPointInsideCampusBoundary,
 } from '../../data/campusBoundary';
 import { resolveMapStyle } from '../../services/mapConfig';
 import type { LiveOsmFeature, LiveReverseGeoResult } from '../../services/liveGeo';
 import type { RoutePathResult } from '../../algorithms/astar';
 import type { RouteStepInstruction } from '../../algorithms/directions';
+import type { TurnInstructionType } from '../../services/voice';
+import type { LocationPermissionState } from '../Navigation/Sidebar';
 import type { CampusLocation, GpsPosition, LocationCategory } from '../../types/campus';
 
 interface CampusMapProps {
@@ -33,11 +48,31 @@ interface CampusMapProps {
   onToggleLiveLabels: () => void;
   gpsPosition: GpsPosition | null;
   gpsError: string | null;
+  locationPermissionState: LocationPermissionState;
   onRequestGps: () => void;
   selectedDestinationId: string;
+  destinationName: string;
   onSelectLocation: (location: CampusLocation) => void;
+  isNavigating: boolean;
   activeRoute: RoutePathResult | null;
   routeSteps: RouteStepInstruction[];
+  activeStepIndex: number;
+  distanceToNextTurnMeters: number | null;
+  remainingDistanceMeters: number | null;
+  remainingEtaMinutes: number | null;
+  liveAnnouncementText: string | null;
+  voiceEnabled: boolean;
+  onToggleVoiceEnabled: () => void;
+  onStopNavigation: () => void;
+  onAdvanceStep: () => void;
+  onPreviousStep: () => void;
+  isSimulatingWalk: boolean;
+  onToggleSimulateWalk: () => void;
+  simulatedPosition: {
+    latitude: number;
+    longitude: number;
+    heading: number | null;
+  } | null;
   onSpeakStep?: (text: string) => void;
   inspectedPoint: { latitude: number; longitude: number } | null;
   inspectedGeo: LiveReverseGeoResult | null;
@@ -83,6 +118,19 @@ function getPinBadgeIcon(category: CampusLocation['category']): string {
   }
 }
 
+function renderManeuverIcon(type?: TurnInstructionType, className = 'h-7 w-7') {
+  switch (type) {
+    case 'turn_left':
+      return <CornerUpLeft className={className} />;
+    case 'turn_right':
+      return <CornerUpRight className={className} />;
+    case 'arrive':
+      return <Flag className={className} />;
+    default:
+      return <ArrowUp className={className} />;
+  }
+}
+
 export const CampusMap: React.FC<CampusMapProps> = ({
   locations,
   liveOsmFeatures,
@@ -90,11 +138,27 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   onToggleLiveLabels,
   gpsPosition,
   gpsError,
+  locationPermissionState,
   onRequestGps,
   selectedDestinationId,
+  destinationName,
   onSelectLocation,
+  isNavigating,
   activeRoute,
   routeSteps,
+  activeStepIndex,
+  distanceToNextTurnMeters,
+  remainingDistanceMeters,
+  remainingEtaMinutes,
+  liveAnnouncementText,
+  voiceEnabled,
+  onToggleVoiceEnabled,
+  onStopNavigation,
+  onAdvanceStep,
+  onPreviousStep,
+  isSimulatingWalk,
+  onToggleSimulateWalk,
+  simulatedPosition,
   onSpeakStep,
   inspectedPoint,
   inspectedGeo,
@@ -115,6 +179,9 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   const [pinName, setPinName] = useState('');
   const [pinCategory, setPinCategory] = useState<LocationCategory>('academic_department');
   const [pinFloor, setPinFloor] = useState('Ground');
+  const [followCamera, setFollowCamera] = useState(true);
+  const [stepsDrawerOpen, setStepsDrawerOpen] = useState(false);
+  const [dismissedPermissionPrompt, setDismissedPermissionPrompt] = useState(false);
 
   const resolvedStyle = resolveMapStyle('satellite', undefined, liveLabelsEnabled);
 
@@ -253,6 +320,16 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     }
   };
 
+  const activeNavPosition: GpsPosition | null = simulatedPosition
+    ? {
+        latitude: simulatedPosition.latitude,
+        longitude: simulatedPosition.longitude,
+        accuracyMeters: 3,
+        heading: simulatedPosition.heading,
+        timestamp: Date.now(),
+      }
+    : gpsPosition;
+
   const syncGpsLayer = (map: maplibregl.Map, pos: GpsPosition | null) => {
     const data: GeoJSON.FeatureCollection = pos
       ? {
@@ -339,7 +416,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       syncRouteLayer(map, activeRoute);
       syncLocationPins(map, locations, selectedDestinationId);
       syncOsmMarkers(map, liveOsmFeatures);
-      syncGpsLayer(map, gpsPosition);
+      syncGpsLayer(map, activeNavPosition);
       map.fitBounds(bounds, {
         padding: 44,
         duration: 0,
@@ -353,11 +430,14 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       syncRouteLayer(map, activeRoute);
       syncLocationPins(map, locations, selectedDestinationId);
       syncOsmMarkers(map, liveOsmFeatures);
-      syncGpsLayer(map, gpsPosition);
+      syncGpsLayer(map, activeNavPosition);
     };
 
     map.on('load', handleLoad);
     map.on('style.load', handleStyleLoad);
+    map.on('dragstart', () => {
+      setFollowCamera(false);
+    });
     map.on('click', (e) => {
       onInspectMapPoint(e.lngLat.lat, e.lngLat.lng);
     });
@@ -421,8 +501,44 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    syncGpsLayer(map, gpsPosition);
-  }, [gpsPosition, mapReady]);
+    syncGpsLayer(map, activeNavPosition);
+
+    if (
+      isNavigating &&
+      followCamera &&
+      activeNavPosition &&
+      isPointInsideCampusBoundary(
+        activeNavPosition.longitude,
+        activeNavPosition.latitude
+      )
+    ) {
+      map.easeTo({
+        center: [activeNavPosition.longitude, activeNavPosition.latitude],
+        zoom: Math.max(map.getZoom(), 18.4),
+        bearing:
+          typeof activeNavPosition.heading === 'number' &&
+          Number.isFinite(activeNavPosition.heading)
+            ? activeNavPosition.heading
+            : map.getBearing(),
+        duration: 500,
+      });
+    }
+  }, [
+    activeNavPosition?.latitude,
+    activeNavPosition?.longitude,
+    activeNavPosition?.heading,
+    isNavigating,
+    followCamera,
+    mapReady,
+  ]);
+
+  useEffect(() => {
+    if (isNavigating) {
+      setFollowCamera(true);
+    } else {
+      setStepsDrawerOpen(false);
+    }
+  }, [isNavigating]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -459,12 +575,48 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
   const handleCenterGps = () => {
     onRequestGps();
-    if (gpsPosition && mapRef.current) {
+    setFollowCamera(true);
+    if (activeNavPosition && mapRef.current) {
       mapRef.current.flyTo({
-        center: [gpsPosition.longitude, gpsPosition.latitude],
+        center: [activeNavPosition.longitude, activeNavPosition.latitude],
         zoom: 18.5,
         duration: 500,
       });
+    }
+  };
+
+  const handleRecenterNavigation = () => {
+    setFollowCamera(true);
+    const map = mapRef.current;
+    if (!map) return;
+    if (
+      activeNavPosition &&
+      isPointInsideCampusBoundary(
+        activeNavPosition.longitude,
+        activeNavPosition.latitude
+      )
+    ) {
+      map.flyTo({
+        center: [activeNavPosition.longitude, activeNavPosition.latitude],
+        zoom: 18.6,
+        bearing:
+          typeof activeNavPosition.heading === 'number' &&
+          Number.isFinite(activeNavPosition.heading)
+            ? activeNavPosition.heading
+            : 90,
+        duration: 450,
+      });
+      return;
+    }
+    const step = routeSteps[activeStepIndex] ?? routeSteps[0];
+    if (step?.latitude !== undefined && step?.longitude !== undefined) {
+      map.flyTo({
+        center: [step.longitude, step.latitude],
+        zoom: 18.5,
+        duration: 450,
+      });
+    } else {
+      handleFitCampus();
     }
   };
 
@@ -479,10 +631,23 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     setPinName('');
   };
 
-  const walkingMinutes = activeRoute?.found
-    ? Math.max(1, Math.round(activeRoute.totalDistanceMeters / 75))
-    : null;
-  const primaryStep = routeSteps[1] ?? routeSteps[0] ?? null;
+  const safeStepIndex = Math.min(
+    Math.max(0, activeStepIndex),
+    Math.max(0, routeSteps.length - 1)
+  );
+  const currentStep = routeSteps[safeStepIndex] ?? routeSteps[1] ?? routeSteps[0] ?? null;
+  const nextStep =
+    safeStepIndex + 1 < routeSteps.length ? routeSteps[safeStepIndex + 1] : null;
+  const totalDisplayMeters =
+    remainingDistanceMeters ?? activeRoute?.totalDistanceMeters ?? 0;
+  const walkingMinutes =
+    remainingEtaMinutes ??
+    (activeRoute?.found ? Math.max(1, Math.round(totalDisplayMeters / 75)) : null);
+  const showPermissionPrompt =
+    !isNavigating &&
+    !dismissedPermissionPrompt &&
+    (locationPermissionState === 'requesting' ||
+      locationPermissionState === 'denied');
 
   return (
     <div className="relative h-full w-full bg-slate-900">
@@ -492,9 +657,157 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         aria-label="Shetty Institute of Technology satellite campus map"
       />
 
+      {/* Location Access Prompt on Entry */}
+      {showPermissionPrompt && (
+        <div className="absolute left-3 top-3 z-20 max-w-sm rounded-2xl border border-blue-200 bg-white/95 p-3 shadow-xl backdrop-blur">
+          <div className="flex items-start gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-50 text-campus-blue">
+              <LocateFixed className="h-4 w-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-bold text-slate-900">
+                {locationPermissionState === 'requesting'
+                  ? 'Allow Location Access'
+                  : 'Enable Location for Live Navigation'}
+              </div>
+              <p className="mt-0.5 text-[11px] leading-snug text-slate-600">
+                {locationPermissionState === 'requesting'
+                  ? 'Accept your browser location prompt to start Google Maps-style turn-by-turn guidance from where you stand.'
+                  : 'Location access was blocked. Allow GPS in your browser or choose a manual From location.'}
+              </p>
+              <div className="mt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onRequestGps}
+                  className="rounded-lg bg-campus-blue px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-campus-blueDark"
+                >
+                  {locationPermissionState === 'requesting'
+                    ? 'Request Again'
+                    : 'Allow Location'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedPermissionPrompt(true)}
+                  className="rounded-lg px-2 py-1 text-[11px] font-medium text-slate-500 hover:bg-slate-100"
+                >
+                  Manual Start
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedPermissionPrompt(true)}
+              className="rounded p-0.5 text-slate-400 hover:bg-slate-100"
+              aria-label="Dismiss location prompt"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Google Maps-Style Active Turn-by-Turn Top Banner */}
+      {isNavigating && activeRoute?.found && currentStep && (
+        <div className="absolute left-3 right-3 top-3 z-20 md:right-auto md:w-[400px]">
+          <div className="overflow-hidden rounded-2xl shadow-2xl ring-1 ring-black/15">
+            <div className="flex items-center gap-3 bg-emerald-700 px-4 py-3 text-white">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-800/80">
+                {renderManeuverIcon(currentStep.type, 'h-7 w-7 text-white')}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-xl font-extrabold tracking-tight">
+                    {distanceToNextTurnMeters !== null
+                      ? distanceToNextTurnMeters <= 12
+                        ? 'Now'
+                        : `${distanceToNextTurnMeters} m`
+                      : currentStep.distanceMeters > 0
+                        ? `${currentStep.distanceMeters} m`
+                        : 'Start'}
+                  </span>
+                  {currentStep.targetName && (
+                    <span className="truncate text-xs font-medium text-emerald-100">
+                      towards {currentStep.targetName}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-0.5 text-xs font-semibold leading-snug text-white">
+                  {liveAnnouncementText || currentStep.text}
+                </div>
+              </div>
+              <div className="flex flex-col gap-1">
+                <button
+                  type="button"
+                  onClick={onToggleVoiceEnabled}
+                  className="rounded-lg bg-emerald-800/70 p-1.5 text-white hover:bg-emerald-900"
+                  title={voiceEnabled ? 'Mute voice guidance' : 'Unmute voice guidance'}
+                  aria-label={voiceEnabled ? 'Mute voice guidance' : 'Unmute voice guidance'}
+                >
+                  {voiceEnabled ? (
+                    <Volume2 className="h-4 w-4" />
+                  ) : (
+                    <VolumeX className="h-4 w-4" />
+                  )}
+                </button>
+                {onSpeakStep && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSpeakStep(liveAnnouncementText || currentStep.text)
+                    }
+                    className="rounded-lg bg-emerald-800/70 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-100 hover:bg-emerald-900"
+                    title="Repeat voice instruction"
+                  >
+                    Say
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {nextStep && (
+              <div className="flex items-center justify-between gap-2 bg-emerald-900/95 px-4 py-1.5 text-xs text-emerald-50">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                    Then
+                  </span>
+                  {renderManeuverIcon(nextStep.type, 'h-3.5 w-3.5 shrink-0 text-emerald-200')}
+                  <span className="truncate">{nextStep.text}</span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={onPreviousStep}
+                    disabled={safeStepIndex <= 0}
+                    className="rounded p-0.5 text-emerald-200 hover:bg-emerald-800 disabled:opacity-40"
+                    title="Previous step"
+                    aria-label="Previous step"
+                  >
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onAdvanceStep}
+                    disabled={safeStepIndex >= routeSteps.length - 1}
+                    className="rounded p-0.5 text-emerald-200 hover:bg-emerald-800 disabled:opacity-40"
+                    title="Next step"
+                    aria-label="Next step"
+                  >
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Alerts */}
       {(tileError || gpsError) && (
-        <div className="pointer-events-none absolute left-4 right-20 top-4 z-10 flex flex-col gap-2 md:max-w-md">
+        <div
+          className={`pointer-events-none absolute left-4 right-20 z-10 flex flex-col gap-2 md:max-w-md ${
+            isNavigating ? 'top-36' : 'top-28'
+          }`}
+        >
           {tileError && (
             <div className="pointer-events-auto flex items-start gap-2 rounded-xl border border-red-200 bg-white/95 px-3 py-2 text-xs text-red-700 shadow-lg">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
@@ -668,40 +981,164 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         </button>
       </div>
 
-      {/* Bottom-Left Floating Route Summary Card */}
-      {activeRoute?.found && primaryStep && (
-        <div className="absolute bottom-4 left-4 z-10 flex items-center gap-3 rounded-xl bg-white/95 px-4 py-2.5 shadow-xl backdrop-blur">
-          <div className="flex items-center gap-2 border-r border-slate-200 pr-3">
-            <Footprints className="h-5 w-5 text-slate-700" />
+      {/* Expandable Google Maps Step-by-Step Directions Drawer */}
+      {isNavigating && activeRoute?.found && stepsDrawerOpen && (
+        <div className="absolute bottom-20 left-3 right-3 z-20 max-h-56 overflow-y-auto rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-2xl backdrop-blur md:right-auto md:w-[400px]">
+          <div className="flex items-center justify-between border-b border-slate-100 px-2 py-1.5">
+            <span className="text-xs font-bold text-slate-900">
+              Turn-by-Turn Steps to {destinationName}
+            </span>
+            <button
+              type="button"
+              onClick={() => setStepsDrawerOpen(false)}
+              className="rounded p-0.5 text-slate-400 hover:bg-slate-100"
+              aria-label="Close steps drawer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {routeSteps.map((step, idx) => {
+              const isCurrent = idx === safeStepIndex;
+              return (
+                <button
+                  key={`${step.nodeId}-${idx}`}
+                  type="button"
+                  onClick={() => onSpeakStep?.(step.text)}
+                  className={`flex w-full items-center gap-2.5 px-2 py-2 text-left text-xs transition hover:bg-slate-50 ${
+                    isCurrent ? 'bg-emerald-50 font-semibold text-emerald-950' : 'text-slate-700'
+                  }`}
+                >
+                  <div
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                      isCurrent
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {renderManeuverIcon(step.type, 'h-4 w-4')}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate">{step.text}</div>
+                    {step.distanceMeters > 0 && (
+                      <div className="text-[10px] text-slate-400">
+                        {step.distanceMeters} m segment
+                      </div>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Bottom-Left Floating Navigation / Route Preview Bar */}
+      {activeRoute?.found && currentStep && (
+        <div className="absolute bottom-3 left-3 right-16 z-10 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/95 px-3.5 py-2.5 shadow-2xl backdrop-blur md:right-auto md:min-w-[390px]">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+              {isNavigating ? (
+                <Navigation className="h-4 w-4" />
+              ) : (
+                <Footprints className="h-4 w-4" />
+              )}
+            </div>
             <div>
-              <div className="text-sm font-bold text-slate-900">{walkingMinutes} min</div>
-              <div className="text-xs text-slate-500">
-                {activeRoute.totalDistanceMeters} m
+              <div className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900">
+                <span>{walkingMinutes} min</span>
+                <span className="text-slate-300">·</span>
+                <span className="text-emerald-700">{totalDisplayMeters} m</span>
+              </div>
+              <div className="max-w-[200px] truncate text-[11px] text-slate-500">
+                {isNavigating ? `To ${destinationName}` : currentStep.text}
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-2.5">
-            <CornerUpRight className="h-5 w-5 shrink-0 text-campus-blue" />
-            <div>
-              <div className="max-w-[220px] truncate text-xs font-semibold text-slate-900">
-                {primaryStep.text}
-              </div>
-              <div className="text-[11px] text-slate-500">
-                Verified campus avenue route
-              </div>
-            </div>
-            {onSpeakStep && (
+
+          {isNavigating ? (
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => onSpeakStep(primaryStep.text)}
+                onClick={onToggleSimulateWalk}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                  isSimulatingWalk
+                    ? 'bg-amber-100 text-amber-900 hover:bg-amber-200'
+                    : 'bg-blue-50 text-campus-blue hover:bg-blue-100'
+                }`}
+                title="Simulate walking along the route to hear all Google Maps voice cues"
+              >
+                {isSimulatingWalk ? (
+                  <>
+                    <Pause className="h-3 w-3" />
+                    <span>Pause</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-3 w-3" />
+                    <span>Simulate Walk</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={onAdvanceStep}
+                disabled={safeStepIndex >= routeSteps.length - 1}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-40"
+                title="Advance to next turn"
+              >
+                <SkipForward className="h-3 w-3" />
+                <span>Next</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStepsDrawerOpen((prev) => !prev)}
+                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${
+                  stepsDrawerOpen
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+                title="View all turn-by-turn steps"
+              >
+                <ListOrdered className="h-3 w-3" />
+                <span>Steps</span>
+              </button>
+
+              {!followCamera && (
+                <button
+                  type="button"
+                  onClick={handleRecenterNavigation}
+                  className="inline-flex items-center gap-1 rounded-lg bg-sky-100 px-2 py-1.5 text-[11px] font-semibold text-sky-900 hover:bg-sky-200"
+                  title="Re-center on live route"
+                >
+                  <Compass className="h-3 w-3" />
+                  <span>Re-center</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onStopNavigation}
+                className="rounded-lg bg-red-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-red-700"
+              >
+                Exit
+              </button>
+            </div>
+          ) : (
+            onSpeakStep && (
+              <button
+                type="button"
+                onClick={() => onSpeakStep(currentStep.text)}
                 className="rounded-lg bg-blue-50 p-1.5 text-campus-blue hover:bg-blue-100"
-                title="Speak instruction"
-                aria-label="Speak instruction"
+                title="Speak route preview"
+                aria-label="Speak route preview"
               >
                 <Volume2 className="h-4 w-4" />
               </button>
-            )}
-          </div>
+            )
+          )}
         </div>
       )}
     </div>
